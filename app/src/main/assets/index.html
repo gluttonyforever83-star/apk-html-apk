@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HTML → APK</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#000;color:#fff;font-family:system-ui,sans-serif;padding:20px;max-width:480px;margin:auto}
+h1{font-family:"Courier New",monospace;letter-spacing:.06em;font-size:26px}h1 i{color:#d71921;font-style:normal}
+p,li{color:#aaa;font-size:14px;line-height:1.5}a{color:#d71921}
+input[type=text],input[type=password]{width:100%;padding:14px;margin:6px 0 12px;border-radius:14px;border:1px solid #333;background:#111;color:#fff;font-size:16px}
+.pk{display:block;padding:16px;border:1px dashed #d71921;border-radius:16px;text-align:center;color:#fff;font-size:16px;margin:8px 0}
+#fn{font-size:12px;color:#888;margin:0 0 12px;word-break:break-all}
+button,.dl{display:block;width:100%;padding:16px;border:0;border-radius:16px;background:#d71921;color:#fff;font-size:17px;text-align:center;text-decoration:none}
+button:disabled{opacity:.4}.dl{display:none;margin-top:14px;background:#fff;color:#000}
+#barw{height:6px;background:#222;border-radius:3px;margin:16px 0}#bar{height:100%;width:0;background:#d71921;border-radius:3px;transition:width .4s}
+pre{background:#111;border:1px solid #222;border-radius:14px;padding:12px;font-size:12px;color:#9f9;height:180px;overflow:auto;white-space:pre-wrap}
+.seg{display:flex;gap:8px;margin:8px 0 12px}.seg button{flex:1;width:auto;padding:12px;background:#111;border:1px solid #333;font-size:15px}.seg button.on{background:#d71921;border-color:#d71921}
+.row{display:flex;gap:12px;align-items:flex-start}.row>div{flex:1;min-width:0}
+.ic{width:84px;height:84px;border-radius:20px;border:1px dashed #d71921;display:flex;align-items:center;justify-content:center;font-size:30px;overflow:hidden;flex:none;cursor:pointer;margin:6px 0 12px;background:#111}.ic img{width:100%;height:100%;object-fit:cover}
+.two{display:flex;gap:10px}.two>*{flex:1;min-width:0}
+select{width:100%;padding:14px;margin:6px 0 12px;border-radius:14px;border:1px solid #333;background:#111;color:#fff;font-size:16px}
+</style></head><body>
+<h1>HTML<i>●</i>APK / EXE</h1>
+<p>Выбери HTML-файл или ZIP-архив с сайтом (в архиве должен быть index.html или любой другой HTML), и страница соберёт из него приложение для Android (APK) или для Windows (EXE). Готовый Android-проект (zip с settings.gradle.kts) тоже подойдёт: он соберётся как есть.</p>
+<label class="pk">📁 Выбрать HTML или ZIP<input id="pick" type="file" multiple style="display:none"></label>
+<div id="fn">Файл не выбран</div>
+<div class="seg"><button type="button" id="t-apk" class="on" onclick="setT('apk')">🤖 APK (Android)</button><button type="button" id="t-exe" onclick="setT('exe')">🖥 EXE (Windows)</button></div>
+<div class="row"><label class="ic" title="Иконка"><span id="ics">🖼</span><img id="icp" style="display:none"><input id="icf" type="file" accept="image/*" style="display:none"></label>
+<div><input id="nm" type="text" placeholder="Название приложения" oninput="this.dataset.u=1;syncF()"><input id="fnm" type="text" placeholder="Имя файла (без .apk)" oninput="this.dataset.u=1"></div></div>
+<div class="two"><input id="ver" type="text" placeholder="Версия (1.0)"><select id="ori"><option value="auto">Ориентация: авто</option><option value="portrait">Портретная</option><option value="landscape">Альбомная</option></select></div>
+<input id="tok" type="password" placeholder="Токен GitHub (ghp_…)" autocomplete="off">
+<p style="margin-top:-4px"><a href="https://github.com/settings/tokens/new?scopes=repo,workflow&description=html2apk" target="_blank">Создать токен</a> (галочки repo и workflow уже стоят).</p>
+<input id="repo" type="text" placeholder="Имя репозитория (необязательно)">
+<button id="go" onclick="go()">Собрать APK</button>
+<div id="barw"><div id="bar"></div></div>
+<a id="dl" class="dl" href="#">Скачать APK</a>
+<pre id="log">Токен нигде не сохраняется и уходит только на api.github.com. Сборка занимает 4–8 минут.</pre>
+<p>Если приложение с таким названием уже стоит, сначала удали его: каждая сборка подписывается новым ключом.</p>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+var TPL={"build.gradle.kts": "plugins {\n    id(\"com.android.application\") version \"8.5.2\" apply false\n    id(\"org.jetbrains.kotlin.android\") version \"1.9.24\" apply false\n}\n", "settings.gradle.kts": "pluginManagement {\n    repositories {\n        google()\n        maven(\"https://maven-central.storage-download.googleapis.com/maven2/\")\n        mavenCentral()\n        gradlePluginPortal()\n    }\n}\ndependencyResolutionManagement {\n    repositories {\n        google()\n        maven(\"https://maven-central.storage-download.googleapis.com/maven2/\")\n        mavenCentral()\n    }\n}\nrootProject.name = \"WebWrap\"\ninclude(\":app\")\n", ".github/workflows/build.yml": "name: Build APK\non: workflow_dispatch\npermissions:\n  contents: write\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-java@v4\n        with:\n          distribution: temurin\n          java-version: 17\n      - uses: gradle/actions/setup-gradle@v4\n        with:\n          gradle-version: \"8.7\"\n      - run: |\n          for i in 1 2 3 4; do\n            gradle assembleDebug --no-daemon && break\n            echo \"retry $i\"; sleep 30\n          done\n          test -f app/build/outputs/apk/debug/app-debug.apk\n      - uses: softprops/action-gh-release@v2\n        with:\n          tag_name: apk-${{ github.run_number }}\n          name: \"__NAME__ ${{ github.run_number }}\"\n          files: app/build/outputs/apk/debug/app-debug.apk\n", "app/build.gradle.kts": "plugins {\n    id(\"com.android.application\")\n    id(\"org.jetbrains.kotlin.android\")\n}\nandroid {\n    namespace = \"com.webapp.wrap\"\n    compileSdk = 34\n    defaultConfig {\n        applicationId = \"__APPID__\"\n        minSdk = 24\n        targetSdk = 34\n        versionCode = 1\n        versionName = \"1.0\"\n    }\n    compileOptions {\n        sourceCompatibility = JavaVersion.VERSION_17\n        targetCompatibility = JavaVersion.VERSION_17\n    }\n    kotlinOptions { jvmTarget = \"17\" }\n}\ndependencies {\n    implementation(\"androidx.webkit:webkit:1.11.0\")\n}\n", "app/src/main/AndroidManifest.xml": "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n    <uses-permission android:name=\"android.permission.INTERNET\"/>\n    <application android:label=\"__NAME__\" android:icon=\"@android:drawable/sym_def_app_icon\"\n        android:usesCleartextTraffic=\"true\">\n        <activity android:name=\".MainActivity\" android:exported=\"true\"\n            android:configChanges=\"orientation|screenSize|keyboardHidden\"\n            android:theme=\"@android:style/Theme.DeviceDefault.NoActionBar\">\n            <intent-filter>\n                <action android:name=\"android.intent.action.MAIN\"/>\n                <category android:name=\"android.intent.category.LAUNCHER\"/>\n            <\/intent-filter>\n        <\/activity>\n    <\/application>\n<\/manifest>\n", "app/src/main/java/com/webapp/wrap/MainActivity.kt": "package com.webapp.wrap\n\nimport android.annotation.SuppressLint\nimport android.app.Activity\nimport android.os.Bundle\nimport android.webkit.WebChromeClient\nimport android.webkit.WebResourceRequest\nimport android.webkit.WebResourceResponse\nimport android.webkit.WebSettings\nimport android.webkit.WebView\nimport android.webkit.WebViewClient\nimport androidx.webkit.WebViewAssetLoader\n\nclass MainActivity : Activity() {\n    private lateinit var w: WebView\n\n    @SuppressLint(\"SetJavaScriptEnabled\")\n    override fun onCreate(b: Bundle?) {\n        super.onCreate(b)\n        val loader = WebViewAssetLoader.Builder()\n            .setDomain(\"appassets.androidplatform.net\")\n            .addPathHandler(\"/\", WebViewAssetLoader.AssetsPathHandler(this))\n            .build()\n        w = WebView(this)\n        setContentView(w)\n        w.settings.javaScriptEnabled = true\n        w.settings.domStorageEnabled = true\n        w.settings.mediaPlaybackRequiresUserGesture = false\n        w.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW\n        w.webViewClient = object : WebViewClient() {\n            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {\n                return loader.shouldInterceptRequest(request.url)\n            }\n        }\n        w.webChromeClient = WebChromeClient()\n        w.loadUrl(\"https://appassets.androidplatform.net/index.html\")\n    }\n\n    @Deprecated(\"Deprecated in Java\")\n    override fun onBackPressed() {\n        if (w.canGoBack()) w.goBack() else super.onBackPressed()\n    }\n}\n", "gradle.properties": "android.useAndroidX=true\norg.gradle.jvmargs=-Xmx2g\n"},picked=[];
+function $(i){return document.getElementById(i)}
+function log(t){$('log').textContent+=t+'\n';$('log').scrollTop=1e9}
+function b64(s){return btoa(unescape(encodeURIComponent(s)))}
+function sleep(ms){return new Promise(function(r){setTimeout(r,ms)})}
+function proj(){return picked.some(function(p){return /^settings\.gradle(\.kts)?$/.test(p.path)})}
+function isHtml(p){return /\.html?$/i.test(p.path)}
+function pb(p){return p.f?fb(p.f):p.zf.async('base64')}
+function entry(){var h=picked.filter(isHtml);if(!h.length)return null;var ix=h.filter(function(p){return p.path==='index.html'})[0];if(ix)return ix;h.sort(function(a,b){return a.path.split('/').length-b.path.split('/').length});return h[0]}
+function fb(f){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){res(String(r.result).split(',')[1]||'')};r.onerror=rej;r.readAsDataURL(f)})}
+$('pick').onchange=async function(e){
+ picked=[];$('fn').textContent='Читаю файлы…';
+ try{for(const f of [].slice.call(e.target.files)){
+  if(/\.zip$/i.test(f.name)){
+   if(!window.JSZip){$('fn').textContent='Не загрузился модуль zip, нужен интернет';return}
+   var z=await JSZip.loadAsync(f),names=Object.keys(z.files).filter(function(n){return !z.files[n].dir&&!/^__MACOSX\//.test(n)&&!/(^|\/)\.DS_Store$/.test(n)});
+   var top=names.length&&names.every(function(n){return n.indexOf('/')>0&&n.split('/')[0]===names[0].split('/')[0]})?names[0].split('/')[0]+'/':'';
+   names.forEach(function(n){picked.push({path:n.slice(top.length),zf:z.files[n]})})
+  }else picked.push({path:f.name,f:f})}}catch(err){$('fn').textContent='Не удалось прочитать файл: '+err;return}
+ if(proj()){var sp=picked.filter(function(p){return /^settings\.gradle(\.kts)?$/.test(p.path)})[0],st=await(sp.f?sp.f.text():sp.zf.async('string')),rm=st.match(/rootProject\.name\s*=\s*["']([^"']+)["']/);
+  $('fn').textContent='Android-проект: '+picked.length+' файл(ов), соберу как есть';
+  if(!$('nm').dataset.u)$('nm').value=rm?rm[1]:'Android App';syncF();return}
+ var h=entry();
+ $('fn').textContent=picked.length+' файл(ов)'+(h?', главный: '+h.path:' — HTML не найден');
+ if(!h)return;
+ if(!$('nm').dataset.u){var tx=await(h.f?h.f.text():h.zf.async('string')),m=tx.match(/<title[^>]*>([^<]*)<\/title>/i);
+  $('nm').value=(m&&m[1].trim())?m[1].trim().slice(0,30):h.path.split('/').pop().replace(/\.html?$/i,'')}syncF()}
+async function gh(m,p,b){var r=await fetch('https://api.github.com'+p,{method:m,headers:{Authorization:'Bearer '+$('tok').value.trim(),Accept:'application/vnd.github+json','Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});var j=null;try{j=await r.json()}catch(e){}return{s:r.status,j:j}}
+var TXT=/\.(html?|js|mjs|css|json|svg|txt|xml|map|md|webmanifest|csv|yml|yaml|kts|kt|xsl)$/i;
+async function bytes(p){return p.f?new Uint8Array(await p.f.arrayBuffer()):p.zf.async('uint8array')}
+async function ghr(m,p,b){var r;for(var i=0;i<5;i++){r=await gh(m,p,b);if(r.s!==403&&r.s!==429&&r.s<500)return r;log('GitHub просит подождать, повторяю…');await sleep(8000*(i+1))}return r}
+var T='apk',iconFile=null,C={};
+function setT(t){T=t;$('t-apk').className=t==='apk'?'on':'';$('t-exe').className=t==='exe'?'on':'';var X=t.toUpperCase();
+ $('go').textContent='Собрать '+X;$('dl').textContent='Скачать '+X;$('fnm').placeholder='Имя файла (без .'+t+')';$('ori').style.display=t==='exe'?'none':''}
+function tr(s){var m={а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ё:'e',ж:'zh',з:'z',и:'i',й:'y',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'h',ц:'c',ч:'ch',ш:'sh',щ:'sch',ъ:'',ы:'y',ь:'',э:'e',ю:'yu',я:'ya'};
+ return String(s).toLowerCase().replace(/[а-яё]/g,function(c){return m[c]||''})}
+function fname(s){return tr(s).replace(/[^a-z0-9._-]+/g,'-').replace(/^[-.]+|[-.]+$/g,'').slice(0,50)}
+function syncF(){if(!$('fnm').dataset.u)$('fnm').value=fname($('nm').value)}
+function sv(v){var a=v.split(/[^0-9]+/).filter(Boolean).slice(0,3);if(!a.length)a=['1'];while(a.length<3)a.push('0');return a.join('.')}
+function loadImg(f){return new Promise(function(res,rej){var i=new Image();i.onload=function(){res(i)};i.onerror=function(){rej('Не удалось открыть картинку')};i.src=URL.createObjectURL(f)})}
+async function mkIcon(img,sz){var c=document.createElement('canvas');c.width=c.height=sz;var x=c.getContext('2d');x.imageSmoothingQuality='high';
+ var m=Math.min(img.width,img.height);x.drawImage(img,(img.width-m)/2,(img.height-m)/2,m,m,0,0,sz,sz);
+ var b=await new Promise(function(r){c.toBlob(r,'image/png')});return new Uint8Array(await b.arrayBuffer())}
+$('icf').onchange=function(e){var f=e.target.files[0];if(!f)return;iconFile=f;$('icp').src=URL.createObjectURL(f);$('icp').style.display='block';$('ics').style.display='none'};
+function apkT(p,t){
+ if(p==='.github/workflows/build.yml')t=t.replace('test -f app/build/outputs/apk/debug/app-debug.apk','cp app/build/outputs/apk/debug/app-debug.apk "__FILE__.apk"').replace('files: app/build/outputs/apk/debug/app-debug.apk','files: __FILE__.apk');
+ if(p==='app/src/main/AndroidManifest.xml'){if(C.ic)t=t.replace('@android:drawable/sym_def_app_icon','@mipmap/ic_launcher');if(C.ori!=='auto')t=t.replace('android:exported="true"','android:exported="true" android:screenOrientation="'+C.ori+'"')}
+ if(p==='app/build.gradle.kts')t=t.replace('versionName = "1.0"','versionName = "'+C.ver+'"');
+ return t.split('__APPID__').join(C.appid).split('__NAME__').join(C.nm).split('__FILE__').join(C.fl)}
+async function go(){
+ $('go').disabled=true;$('log').textContent='';$('dl').style.display='none';$('bar').style.width='2%';
+ try{
+  var P=proj(),hf=P?null:entry();if(!P&&!hf)throw 'Сначала выбери HTML-файл, zip с сайтом или Android-проект';
+  if(P&&T==='exe')throw 'Готовый Android-проект нельзя собрать в EXE: выбери HTML или ZIP с сайтом';
+  var nm=($('nm').value.trim()||'My App').replace(/[<>&"']/g,'');
+  var slug=tr(nm).replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||('app'+Math.floor(Math.random()*99999));
+  var appid='com.webapp.a'+slug.replace(/-/g,'');
+  var u=await gh('GET','/user');if(u.s!==200)throw 'Токен не подошёл ('+u.s+')';
+  var fl=fname($('fnm').value.trim().replace(/\.(apk|exe)$/i,''))||slug,ver=$('ver').value.trim().replace(/[^0-9A-Za-z.\-]/g,'')||'1.0';
+  C={appid:appid,nm:nm,fl:fl,ver:ver,ori:$('ori').value,ic:!!iconFile};
+  var me=u.j.login,repo=$('repo').value.trim()||(T+'-'+slug),base='/repos/'+me+'/'+repo;
+  log('Приложение: '+nm+' ('+appid+'), файл: '+fl+'.'+T);var img=null;if(iconFile){img=await loadImg(iconFile);log('Иконка: '+iconFile.name)}
+  var items=[];
+  if(P){
+   picked.forEach(function(pp){if(/(^|\/)\.\.(\/|$)/.test(pp.path)||/(^|\/)\.git\//.test(pp.path)||/(^|\/)(build|\.gradle)\//.test(pp.path))return;items.push({p:pp.path,src:pp})});
+   if(!items.some(function(i){return i.p==='.github/workflows/build.yml'}))items.push({p:'.github/workflows/build.yml',t:TPL['.github/workflows/build.yml'].split('__NAME__').join(nm)});
+   log('Режим: готовый Android-проект')}
+  else{
+  if(T==='exe'){
+   var bd={appId:appid,productName:nm,directories:{output:'dist'},files:['main.js','app/**/*','build/icon.png'],win:{target:['portable'],artifactName:fl+'.${ext}'}};
+   if(img)bd.win.icon='build/icon.png';
+   items.push({p:'package.json',t:JSON.stringify({name:slug,version:sv(ver),description:nm,author:nm,main:'main.js',devDependencies:{electron:'31.3.0','electron-builder':'24.13.3'},build:bd},null,2)});
+   items.push({p:'main.js',t:"const{app,BrowserWindow,Menu}=require('electron'),path=require('path'),fs=require('fs');\nfunction mk(){const ip=path.join(__dirname,'build','icon.png');const o={width:1100,height:760,autoHideMenuBar:true};if(fs.existsSync(ip))o.icon=ip;const w=new BrowserWindow(o);Menu.setApplicationMenu(null);w.loadFile(path.join(__dirname,'app','index.html'))}\napp.whenReady().then(mk);app.on('window-all-closed',()=>app.quit());\n"});
+   items.push({p:'.github/workflows/build.yml',t:'name: Build EXE\non: workflow_dispatch\npermissions:\n  contents: write\njobs:\n  build:\n    runs-on: windows-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 20\n      - run: npm install\n      - run: npx electron-builder --win portable --publish never\n        env:\n          CSC_IDENTITY_AUTO_DISCOVERY: "false"\n      - uses: softprops/action-gh-release@v2\n        with:\n          tag_name: exe-${{ github.run_number }}\n          name: "'+nm+' ${{ github.run_number }}"\n          files: dist/'+fl+'.exe\n'});
+   if(img)items.push({p:'build/icon.png',bin:await mkIcon(img,512)});
+  }else{
+   Object.keys(TPL).forEach(function(p){items.push({p:p,t:apkT(p,TPL[p])})});
+   if(img){var dens={mdpi:48,hdpi:72,xhdpi:96,xxhdpi:144,xxxhdpi:192};for(var dk in dens)items.push({p:'app/src/main/res/mipmap-'+dk+'/ic_launcher.png',bin:await mkIcon(img,dens[dk])})}
+  }
+  var AP=T==='exe'?'app/':'app/src/main/assets/';
+  var dir=hf.path.indexOf('/')>-1?hf.path.slice(0,hf.path.lastIndexOf('/')+1):'';
+  items.push({p:AP+'index.html',src:hf});
+  for(var q=0;q<picked.length;q++){var pp=picked[q];if(pp===hf||pp.path.indexOf(dir)!==0)continue;
+   var rel=pp.path.slice(dir.length);if(!rel||rel==='index.html'||/(^|\/)\.\.(\/|$)/.test(rel)||/(^|\/)\.git\//.test(rel))continue;
+   items.push({p:AP+rel,src:pp})}
+  }
+  var c=await gh('POST','/user/repos',{name:repo,auto_init:true,private:false});
+  if(c.s===201){log('Репозиторий создан');await sleep(3000)}else if(c.s===422)log('Репозиторий уже есть');else throw 'Не удалось создать репозиторий ('+c.s+')';
+  var ri=await gh('GET',base);if(ri.s!==200)throw 'Репозиторий недоступен ('+ri.s+')';var br=ri.j.default_branch;
+  log('Файлов: '+items.length+', готовлю коммит…');
+  var ents=[];
+  for(var k=0;k<items.length;k++){var it=items[k],txt=null,u8=null;
+   if(it.t!==undefined)txt=it.t;
+   else{u8=it.bin||await bytes(it.src);
+    if(TXT.test(it.p)&&u8.length){try{txt=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(u8)}catch(e){txt=null}}}
+   if(txt!==null)ents.push({path:it.p,mode:'100644',type:'blob',content:txt});
+   else{var bl=await ghr('POST',base+'/git/blobs',{content:u8&&u8.length?await fb(new Blob([u8])):'',encoding:'base64'});
+    if(bl.s!==201)throw 'Ошибка файла '+it.p+' ('+bl.s+') '+((bl.j&&bl.j.message)||'');
+    ents.push({path:it.p,mode:'100644',type:'blob',sha:bl.j.sha})}
+   if(k%10===0||k===items.length-1){log('['+(k+1)+'/'+items.length+'] '+it.p);$('bar').style.width=((k+1)/items.length*40)+'%'}}
+  var rf=null;for(var w=0;w<10;w++){rf=await gh('GET',base+'/git/ref/heads/'+br);if(rf.s===200)break;await sleep(2000)}
+  if(rf.s!==200)throw 'Не нашёл ветку '+br+' ('+rf.s+'). Если репозиторий пустой, удали его и попробуй снова';
+  var parent=rf.j.object.sha,tsha=null,ch=[],sz=0,chunks=[];
+  ents.forEach(function(e){var s=(e.content||'').length;if(ch.length&&(ch.length>=60||sz+s>2000000)){chunks.push(ch);ch=[];sz=0}ch.push(e);sz+=s});
+  if(ch.length)chunks.push(ch);
+  for(var ci=0;ci<chunks.length;ci++){
+   var tr=await ghr('POST',base+'/git/trees',tsha?{base_tree:tsha,tree:chunks[ci]}:{tree:chunks[ci]});
+   if(tr.s!==201)throw 'Ошибка дерева ('+tr.s+') '+((tr.j&&tr.j.message)||'');
+   tsha=tr.j.sha;$('bar').style.width=(40+(ci+1)/chunks.length*10)+'%'}
+  var cm=await ghr('POST',base+'/git/commits',{message:'build '+nm,tree:tsha,parents:[parent]});
+  if(cm.s!==201)throw 'Ошибка коммита ('+cm.s+') '+((cm.j&&cm.j.message)||'');
+  var up=await ghr('PATCH',base+'/git/refs/heads/'+br,{sha:cm.j.sha,force:true});
+  if(up.s!==200)throw 'Не удалось запушить ('+up.s+') '+((up.j&&up.j.message)||'')+' — проверь галочки repo и workflow у токена';
+  log('Файлы загружены одним коммитом');await sleep(4000);
+  var t0=Date.now(),d;
+  for(var n=0;n<10;n++){d=await gh('POST',base+'/actions/workflows/build.yml/dispatches',{ref:br});if(d.s===204)break;await sleep(3000)}
+  if(d.s!==204)throw 'Сборка не запустилась ('+d.s+') '+((d.j&&d.j.message)||'');
+  log('Сборка запущена, жди 4–8 минут…');
+  var run=null,last='',tick=0;
+  while(tick<160){tick++;await sleep(10000);
+   var rs=await gh('GET',base+'/actions/runs?event=workflow_dispatch&per_page=5');
+   if(rs.s===200){run=(rs.j.workflow_runs||[]).filter(function(x){return new Date(x.created_at).getTime()>t0-90000})[0]||null}
+   if(run){if(run.status!==last){last=run.status;log('Статус: '+run.status)}
+    $('bar').style.width=Math.min(95,50+tick*1.2)+'%';
+    if(run.status==='completed')break}}
+  if(!run||run.status!=='completed')throw 'Сборка идёт слишком долго, проверь вкладку Actions в репозитории';
+  if(run.conclusion!=='success'){
+   var jb=await gh('GET',base+'/actions/runs/'+run.id+'/jobs');var job=jb.s===200&&jb.j.jobs&&jb.j.jobs[0];
+   if(job){var st=(job.steps||[]).filter(function(x){return x.conclusion==='failure'})[0];if(st)log('Упал шаг: '+st.name);
+    try{var lr=await fetch('https://api.github.com'+base+'/actions/jobs/'+job.id+'/logs',{headers:{Authorization:'Bearer '+$('tok').value.trim(),Accept:'application/vnd.github+json'}});var tx=await lr.text();
+     var ls=tx.split('\n').filter(function(l){return /(^|\s)e: |error:|FAILED|What went wrong|Execution failed|Could not|not found|Caused by/i.test(l)}).slice(0,12).map(function(l){return l.replace(/^\S+\s/,'').slice(0,200)});
+     if(ls.length)log(ls.join('\n'))}catch(e){}}
+   throw 'Сборка не удалась. Логи: '+run.html_url}
+  var rel=null;for(var z=0;z<10;z++){var rr=await gh('GET',base+'/releases/latest');if(rr.s===200&&rr.j.assets&&rr.j.assets.length){var ex=rr.j.assets.filter(function(a){return a.name===fl+'.'+T})[0]||rr.j.assets[0];rel=ex.browser_download_url;break}await sleep(3000)}
+  if(!rel)throw T.toUpperCase()+' собран, но релиз не найден: https://github.com/'+me+'/'+repo+'/releases';
+  $('bar').style.width='100%';log('Готово!');$('dl').href=rel;$('dl').style.display='block';
+ }catch(e){log('✕ '+e)}
+ $('go').disabled=false}
+</script></body></html>
