@@ -34,7 +34,18 @@ select{width:100%;padding:14px;margin:6px 0 12px;border-radius:14px;border:1px s
 <div id="barw"><div id="bar"></div></div>
 <a id="dl" class="dl" href="#">Скачать APK</a>
 <pre id="log">Токен нигде не сохраняется и уходит только на api.github.com. Сборка занимает 4–8 минут.</pre>
-<p>Если приложение с таким названием уже стоит, сначала удали его: каждая сборка подписывается новым ключом.</p>
+<p>Обновления: собирай с тем же названием (и тем же репозиторием) — новая версия поставится поверх старой, данные сохранятся. Номер сборки растёт сам, поле «Версия» — просто подпись (1.1, 2.0…). Если приложение собрано старой версией этой страницы, один раз удали его.</p>
+<hr style="border:0;border-top:1px solid #222;margin:28px 0 20px">
+<h2 style="font-family:'Courier New',monospace;font-size:20px;margin:0 0 6px">APK <i style="color:#d71921;font-style:normal">→</i> ZIP / HTML</h2>
+<p>Распаковывает APK в читаемый вид, чтобы его можно было скинуть в чат: манифест, ресурсы и текстовые файлы, плюс список классов, полей и методов из dex. Это не декомпиляция в Java/Kotlin: кода методов тут нет. Всё делается в браузере, файл никуда не уходит.</p>
+<label class="pk">📦 Выбрать APK<input id="apkf" type="file" accept=".apk,.xapk,.zip" style="display:none" onchange="$('afn').textContent=this.files[0]?this.files[0].name+' ('+(this.files[0].size/1048576).toFixed(1)+' МБ)':'APK не выбран'"></label>
+<div id="afn">APK не выбран</div>
+<label style="display:block;color:#aaa;font-size:14px;margin:6px 0 10px"><input type="checkbox" id="aimg"> Включать картинки (png/jpg/webp до 300 КБ, только в ZIP)</label>
+<select id="alim"><option value="3">HTML: малый, до 3 МБ</option><option value="10" selected>HTML: средний, до 10 МБ</option><option value="30">HTML: большой, до 30 МБ</option></select>
+<div class="two"><button id="a2z" onclick="apkOut('zip')">В ZIP</button><button id="a2h" onclick="apkOut('html')">В HTML</button></div>
+<pre id="alog" style="margin-top:14px;height:140px">Для больших APK (Telegram и т.п.) ZIP надёжнее: он не режет содержимое. HTML ограничен лимитом выше.</pre>
+<a id="adl" class="dl" href="#">Скачать</a>
+<button id="ash" style="display:none;margin-top:10px;background:#222" onclick="shareA()">Поделиться…</button>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 var TPL={"build.gradle.kts": "plugins {\n    id(\"com.android.application\") version \"8.5.2\" apply false\n    id(\"org.jetbrains.kotlin.android\") version \"1.9.24\" apply false\n}\n", "settings.gradle.kts": "pluginManagement {\n    repositories {\n        google()\n        maven(\"https://maven-central.storage-download.googleapis.com/maven2/\")\n        mavenCentral()\n        gradlePluginPortal()\n    }\n}\ndependencyResolutionManagement {\n    repositories {\n        google()\n        maven(\"https://maven-central.storage-download.googleapis.com/maven2/\")\n        mavenCentral()\n    }\n}\nrootProject.name = \"WebWrap\"\ninclude(\":app\")\n", ".github/workflows/build.yml": "name: Build APK\non: workflow_dispatch\npermissions:\n  contents: write\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-java@v4\n        with:\n          distribution: temurin\n          java-version: 17\n      - uses: gradle/actions/setup-gradle@v4\n        with:\n          gradle-version: \"8.7\"\n      - run: |\n          for i in 1 2 3 4; do\n            gradle assembleDebug --no-daemon && break\n            echo \"retry $i\"; sleep 30\n          done\n          test -f app/build/outputs/apk/debug/app-debug.apk\n      - uses: softprops/action-gh-release@v2\n        with:\n          tag_name: apk-${{ github.run_number }}\n          name: \"__NAME__ ${{ github.run_number }}\"\n          files: app/build/outputs/apk/debug/app-debug.apk\n", "app/build.gradle.kts": "plugins {\n    id(\"com.android.application\")\n    id(\"org.jetbrains.kotlin.android\")\n}\nandroid {\n    namespace = \"com.webapp.wrap\"\n    compileSdk = 34\n    defaultConfig {\n        applicationId = \"__APPID__\"\n        minSdk = 24\n        targetSdk = 34\n        versionCode = 1\n        versionName = \"1.0\"\n    }\n    compileOptions {\n        sourceCompatibility = JavaVersion.VERSION_17\n        targetCompatibility = JavaVersion.VERSION_17\n    }\n    kotlinOptions { jvmTarget = \"17\" }\n}\ndependencies {\n    implementation(\"androidx.webkit:webkit:1.11.0\")\n}\n", "app/src/main/AndroidManifest.xml": "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n    <uses-permission android:name=\"android.permission.INTERNET\"/>\n    <application android:label=\"__NAME__\" android:icon=\"@android:drawable/sym_def_app_icon\"\n        android:usesCleartextTraffic=\"true\">\n        <activity android:name=\".MainActivity\" android:exported=\"true\"\n            android:configChanges=\"orientation|screenSize|keyboardHidden\"\n            android:theme=\"@android:style/Theme.DeviceDefault.NoActionBar\">\n            <intent-filter>\n                <action android:name=\"android.intent.action.MAIN\"/>\n                <category android:name=\"android.intent.category.LAUNCHER\"/>\n            <\/intent-filter>\n        <\/activity>\n    <\/application>\n<\/manifest>\n", "app/src/main/java/com/webapp/wrap/MainActivity.kt": "package com.webapp.wrap\n\nimport android.annotation.SuppressLint\nimport android.app.Activity\nimport android.os.Bundle\nimport android.webkit.WebChromeClient\nimport android.webkit.WebResourceRequest\nimport android.webkit.WebResourceResponse\nimport android.webkit.WebSettings\nimport android.webkit.WebView\nimport android.webkit.WebViewClient\nimport androidx.webkit.WebViewAssetLoader\n\nclass MainActivity : Activity() {\n    private lateinit var w: WebView\n\n    @SuppressLint(\"SetJavaScriptEnabled\")\n    override fun onCreate(b: Bundle?) {\n        super.onCreate(b)\n        val loader = WebViewAssetLoader.Builder()\n            .setDomain(\"appassets.androidplatform.net\")\n            .addPathHandler(\"/\", WebViewAssetLoader.AssetsPathHandler(this))\n            .build()\n        w = WebView(this)\n        setContentView(w)\n        w.settings.javaScriptEnabled = true\n        w.settings.domStorageEnabled = true\n        w.settings.mediaPlaybackRequiresUserGesture = false\n        w.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW\n        w.webViewClient = object : WebViewClient() {\n            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {\n                return loader.shouldInterceptRequest(request.url)\n            }\n        }\n        w.webChromeClient = WebChromeClient()\n        w.loadUrl(\"https://appassets.androidplatform.net/index.html\")\n    }\n\n    @Deprecated(\"Deprecated in Java\")\n    override fun onBackPressed() {\n        if (w.canGoBack()) w.goBack() else super.onBackPressed()\n    }\n}\n", "gradle.properties": "android.useAndroidX=true\norg.gradle.jvmargs=-Xmx2g\n"},picked=[];
@@ -71,9 +82,9 @@ async function ghr(m,p,b){var r;for(var i=0;i<5;i++){r=await gh(m,p,b);if(r.s!==
 var T='apk',iconFile=null,C={};
 function setT(t){T=t;$('t-apk').className=t==='apk'?'on':'';$('t-exe').className=t==='exe'?'on':'';var X=t.toUpperCase();
  $('go').textContent='Собрать '+X;$('dl').textContent='Скачать '+X;$('fnm').placeholder='Имя файла (без .'+t+')';$('ori').style.display=t==='exe'?'none':''}
-function tr(s){var m={а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ё:'e',ж:'zh',з:'z',и:'i',й:'y',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'h',ц:'c',ч:'ch',ш:'sh',щ:'sch',ъ:'',ы:'y',ь:'',э:'e',ю:'yu',я:'ya'};
+function translit(s){var m={а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ё:'e',ж:'zh',з:'z',и:'i',й:'y',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'h',ц:'c',ч:'ch',ш:'sh',щ:'sch',ъ:'',ы:'y',ь:'',э:'e',ю:'yu',я:'ya'};
  return String(s).toLowerCase().replace(/[а-яё]/g,function(c){return m[c]||''})}
-function fname(s){return tr(s).replace(/[^a-z0-9._-]+/g,'-').replace(/^[-.]+|[-.]+$/g,'').slice(0,50)}
+function fname(s){return translit(s).replace(/[^a-z0-9._-]+/g,'-').replace(/^[-.]+|[-.]+$/g,'').slice(0,50)}
 function syncF(){if(!$('fnm').dataset.u)$('fnm').value=fname($('nm').value)}
 function sv(v){var a=v.split(/[^0-9]+/).filter(Boolean).slice(0,3);if(!a.length)a=['1'];while(a.length<3)a.push('0');return a.join('.')}
 function loadImg(f){return new Promise(function(res,rej){var i=new Image();i.onload=function(){res(i)};i.onerror=function(){rej('Не удалось открыть картинку')};i.src=URL.createObjectURL(f)})}
@@ -81,10 +92,14 @@ async function mkIcon(img,sz){var c=document.createElement('canvas');c.width=c.h
  var m=Math.min(img.width,img.height);x.drawImage(img,(img.width-m)/2,(img.height-m)/2,m,m,0,0,sz,sz);
  var b=await new Promise(function(r){c.toBlob(r,'image/png')});return new Uint8Array(await b.arrayBuffer())}
 $('icf').onchange=function(e){var f=e.target.files[0];if(!f)return;iconFile=f;$('icp').src=URL.createObjectURL(f);$('icp').style.display='block';$('ics').style.display='none'};
+var KS='      - name: Keystore (один раз, потом всегда тот же)\n        run: |\n          if [ ! -f app/release.jks ]; then\n            keytool -genkeypair -keystore app/release.jks -alias app -keyalg RSA -keysize 2048 -validity 36500 -storepass webwrap123 -keypass webwrap123 -dname "CN=WebWrap"\n            git config user.name github-actions\n            git config user.email github-actions@users.noreply.github.com\n            git add app/release.jks && git commit -m keystore && git push\n          fi\n';
+var SG='    signingConfigs {\n        create("rel") {\n            storeFile = file("release.jks")\n            storePassword = "webwrap123"\n            keyAlias = "app"\n            keyPassword = "webwrap123"\n        }\n    }\n    buildTypes {\n        getByName("debug") { signingConfig = signingConfigs.getByName("rel") }\n    }\n';
+function hsh(s){var h=5381;for(var i=0;i<s.length;i++)h=(h*33+s.charCodeAt(i))>>>0;return h.toString(36)}
 function apkT(p,t){
  if(p==='.github/workflows/build.yml')t=t.replace('test -f app/build/outputs/apk/debug/app-debug.apk','cp app/build/outputs/apk/debug/app-debug.apk "__FILE__.apk"').replace('files: app/build/outputs/apk/debug/app-debug.apk','files: __FILE__.apk');
  if(p==='app/src/main/AndroidManifest.xml'){if(C.ic)t=t.replace('@android:drawable/sym_def_app_icon','@mipmap/ic_launcher');if(C.ori!=='auto')t=t.replace('android:exported="true"','android:exported="true" android:screenOrientation="'+C.ori+'"')}
- if(p==='app/build.gradle.kts')t=t.replace('versionName = "1.0"','versionName = "'+C.ver+'"');
+ if(p==='.github/workflows/build.yml')t=t.replace('gradle assembleDebug --no-daemon','gradle assembleDebug --no-daemon -Pvc=${{ github.run_number }}').replace('      - uses: gradle/actions/setup-gradle@v4',KS+'      - uses: gradle/actions/setup-gradle@v4');
+ if(p==='app/build.gradle.kts')t=t.replace('versionName = "1.0"','versionName = "'+C.ver+'"').replace('versionCode = 1','versionCode = (project.findProperty("vc") as String?)?.toIntOrNull() ?: 1').replace('    compileOptions {',SG+'    compileOptions {');
  return t.split('__APPID__').join(C.appid).split('__NAME__').join(C.nm).split('__FILE__').join(C.fl)}
 async function go(){
  $('go').disabled=true;$('log').textContent='';$('dl').style.display='none';$('bar').style.width='2%';
@@ -92,7 +107,7 @@ async function go(){
   var P=proj(),hf=P?null:entry();if(!P&&!hf)throw 'Сначала выбери HTML-файл, zip с сайтом или Android-проект';
   if(P&&T==='exe')throw 'Готовый Android-проект нельзя собрать в EXE: выбери HTML или ZIP с сайтом';
   var nm=($('nm').value.trim()||'My App').replace(/[<>&"']/g,'');
-  var slug=tr(nm).replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||('app'+Math.floor(Math.random()*99999));
+  var slug=translit(nm).replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||('app'+hsh(nm));
   var appid='com.webapp.a'+slug.replace(/-/g,'');
   var u=await gh('GET','/user');if(u.s!==200)throw 'Токен не подошёл ('+u.s+')';
   var fl=fname($('fnm').value.trim().replace(/\.(apk|exe)$/i,''))||slug,ver=$('ver').value.trim().replace(/[^0-9A-Za-z.\-]/g,'')||'1.0';
@@ -139,6 +154,9 @@ async function go(){
    if(k%10===0||k===items.length-1){log('['+(k+1)+'/'+items.length+'] '+it.p);$('bar').style.width=((k+1)/items.length*40)+'%'}}
   var rf=null;for(var w=0;w<10;w++){rf=await gh('GET',base+'/git/ref/heads/'+br);if(rf.s===200)break;await sleep(2000)}
   if(rf.s!==200)throw 'Не нашёл ветку '+br+' ('+rf.s+'). Если репозиторий пустой, удали его и попробуй снова';
+  if(T==='apk'&&!P){var ks=await gh('GET',base+'/contents/app/release.jks?ref='+br);
+   if(ks.s===200&&ks.j.sha){ents.push({path:'app/release.jks',mode:'100644',type:'blob',sha:ks.j.sha});log('Ключ подписи найден: соберётся обновление')}
+   else log('Первая сборка: создам ключ подписи, дальше обновления будут ставиться поверх')}
   var parent=rf.j.object.sha,tsha=null,ch=[],sz=0,chunks=[];
   ents.forEach(function(e){var s=(e.content||'').length;if(ch.length&&(ch.length>=60||sz+s>2000000)){chunks.push(ch);ch=[];sz=0}ch.push(e);sz+=s});
   if(ch.length)chunks.push(ch);
@@ -175,4 +193,111 @@ async function go(){
   $('bar').style.width='100%';log('Готово!');$('dl').href=rel;$('dl').style.display='block';
  }catch(e){log('✕ '+e)}
  $('go').disabled=false}
+
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+function ea(s){return esc(s).replace(/"/g,'&quot;')}
+function al(t){$('alog').textContent+=t+'\n';$('alog').scrollTop=1e9}
+function hx(n){return ('00000000'+(n>>>0).toString(16)).slice(-8)}
+var AOUT=null;
+function spool(u,o){var d=new DataView(u.buffer,u.byteOffset,u.byteLength),hs=d.getUint16(o+2,true),n=d.getUint32(o+8,true),fl=d.getUint32(o+16,true),ss=d.getUint32(o+20,true),r=[],u8=(fl&256)!==0,td=new TextDecoder();
+ for(var i=0;i<n;i++){var p=o+ss+d.getUint32(o+hs+i*4,true);
+  if(u8){var l=u[p++];if(l&128)p++;var bl=u[p++];if(bl&128){bl=((bl&127)<<8)|u[p++]}r.push(td.decode(u.subarray(p,p+bl)))}
+  else{var l2=d.getUint16(p,true),q=p+2;if(l2&32768){l2=((l2&32767)<<16)|d.getUint16(q,true);q+=2}var s='';for(var k=0;k<l2;k++)s+=String.fromCharCode(d.getUint16(q+k*2,true));r.push(s)}}
+ return r}
+function axml(u){
+ var d=new DataView(u.buffer,u.byteOffset,u.byteLength);
+ if(u.length<8||d.getUint16(0,true)!==3)return null;
+ var o=8,sp=[],rm=[],out=['<?xml version="1.0" encoding="utf-8"?>'],ind=0,nsm={},pend=[];
+ function S(i){return i===0xFFFFFFFF||sp[i]===undefined?'':sp[i]}
+ while(o+8<=u.length){
+  var t=d.getUint16(o,true),sz=d.getUint32(o+4,true);if(sz<8)break;
+  if(t===1)sp=spool(u,o);
+  else if(t===0x180){for(var i=8;i+4<=sz;i+=4)rm.push(d.getUint32(o+i,true))}
+  else if(t===0x100){var pf=S(d.getUint32(o+16,true)),ur=S(d.getUint32(o+20,true));nsm[ur]=pf;pend.push('xmlns:'+pf+'="'+ea(ur)+'"')}
+  else if(t===0x102){
+   var nm=S(d.getUint32(o+20,true)),as=d.getUint16(o+24,true),ac=d.getUint16(o+28,true),at=pend.slice();pend=[];
+   for(var k=0;k<ac;k++){var b=o+16+as+k*20,ans=d.getUint32(b,true),ani=d.getUint32(b+4,true),rv=d.getUint32(b+8,true),dt=d.getUint8(b+15),dv=d.getUint32(b+16,true);
+    var an=S(ani);if(!an&&rm[ani]!==undefined)an='attr_0x'+hx(rm[ani]);
+    var pre=ans!==0xFFFFFFFF&&nsm[S(ans)]?nsm[S(ans)]+':':'';
+    var v;if(dt===3)v=S(rv===0xFFFFFFFF?dv:rv);else if(dt===1)v='@0x'+hx(dv);else if(dt===2)v='?0x'+hx(dv);else if(dt===18)v=dv?'true':'false';else if(dt===16)v=String(dv|0);else if(dt===17)v='0x'+hx(dv);else if(dt===4)v=String(d.getFloat32(b+16,true));else if(dt>=28&&dt<=31)v='#'+hx(dv);else v='0x'+hx(dv);
+    at.push(pre+an+'="'+ea(v)+'"')}
+   out.push('  '.repeat(ind)+'<'+nm+(at.length?' '+at.join(' '):'')+'>');ind++}
+  else if(t===0x103){ind=Math.max(0,ind-1);out.push('  '.repeat(ind)+'</'+S(d.getUint32(o+20,true))+'>')}
+  else if(t===0x104){var tx=S(d.getUint32(o+16,true)).trim();if(tx)out.push('  '.repeat(ind)+esc(tx))}
+  o+=sz}
+ return out.join('\n')}
+function arscStr(u){var d=new DataView(u.buffer,u.byteOffset,u.byteLength);if(u.length<16||d.getUint16(0,true)!==2)return '';var o=d.getUint16(2,true);if(d.getUint16(o,true)!==1)return '';
+ return spool(u,o).map(function(s,i){return i+': '+s.replace(/\n/g,'\\n')}).join('\n')}
+function dexList(u){
+ if(u.length<112||u[0]!==100||u[1]!==101||u[2]!==120)return null;
+ var d=new DataView(u.buffer,u.byteOffset,u.byteLength),L=function(o){return d.getUint32(o,true)},H=function(o){return d.getUint16(o,true)};
+ var sO=L(60),tO=L(68),pO=L(76),fO=L(84),mO=L(92),cN=L(96),cO=L(100),sc={},td=new TextDecoder();
+ function S(i){if(sc[i]!==undefined)return sc[i];var p=L(sO+i*4);while(u[p++]&128);var e=p;while(u[e])e++;return sc[i]=td.decode(u.subarray(p,e))}
+ function dsc(s){var n=0;while(s[n]==='[')n++;var b=s.slice(n),m={V:'void',Z:'boolean',B:'byte',S:'short',C:'char',I:'int',J:'long',F:'float',D:'double'};b=b.length===1?m[b]:b.slice(1,-1).replace(/\//g,'.');for(;n>0;n--)b+='[]';return b}
+ function T(i){return dsc(S(L(tO+i*4)))}
+ function ml(i){var b=mO+i*8,pr=pO+H(b+2)*12,ps=[],po=L(pr+8);if(po){var c=L(po);for(var k=0;k<c;k++)ps.push(T(H(po+4+k*2)))}return '  '+T(L(pr+4))+' '+S(L(b+4))+'('+ps.join(', ')+')'}
+ var out=[],p;
+ function U(){var r=0,s=0,b;do{b=u[p++];r+=(b&127)*Math.pow(2,s);s+=7}while(b&128);return r}
+ for(var i=0;i<cN;i++){var b=cO+i*32,sp=L(b+8),co=L(b+24);
+  try{out.push('class '+T(L(b))+(sp!==0xFFFFFFFF?' extends '+T(sp):''));
+   if(co){p=co;var sf=U(),inf=U(),dm=U(),vm=U(),idx=0,k;
+    for(k=0;k<sf+inf;k++){idx+=U();U();var fb=fO+idx*8;out.push('  '+T(H(fb+2))+' '+S(L(fb+4)))}
+    idx=0;for(k=0;k<dm;k++){idx+=U();U();U();out.push(ml(idx))}
+    idx=0;for(k=0;k<vm;k++){idx+=U();U();U();out.push(ml(idx))}}
+  }catch(e){out.push('  /* ошибка разбора: '+e+' */')}
+  out.push('')}
+ return {t:out.join('\n'),n:cN}}
+function shareA(){if(!AOUT)return;var fl=new File([AOUT.blob],AOUT.name,{type:AOUT.blob.type});
+ if(navigator.canShare&&navigator.canShare({files:[fl]}))navigator.share({files:[fl]}).catch(function(e){al(''+e)});else al('Здесь «Поделиться» недоступно, жми «Скачать» (или открой страницу в Chrome)')}
+async function apkOut(mode){
+ var f=$('apkf').files[0];if(!f){al('Сначала выбери APK');return}
+ if(!window.JSZip){al('Не загрузился модуль zip, нужен интернет');return}
+ $('a2z').disabled=$('a2h').disabled=true;$('alog').textContent='';$('adl').style.display='none';$('ash').style.display='none';
+ try{
+  al('Читаю '+f.name+' ('+(f.size/1048576).toFixed(1)+' МБ)…');
+  var z=await JSZip.loadAsync(f),ns=Object.keys(z.files).filter(function(n){return !z.files[n].dir}).sort();
+  al('Файлов в архиве: '+ns.length);
+  var inc=$('aimg').checked,B=+$('alim').value*1048576,tree=[],txt={},dexo=[],imgs={},arsc='',tot=0;
+  var TX=/\.(html?|js|mjs|css|json|txt|md|properties|kt|java|smali|svg|csv|yml|yaml|proto|xsl|webmanifest|version|cfg|ini|pro|gradle|kts|map)$/i,IM=/\.(png|jpe?g|webp|gif)$/i;
+  for(var i=0;i<ns.length;i++){var n=ns[i],ent=z.files[n],sz=(ent._data&&ent._data.uncompressedSize)||0;tree.push({p:n,s:sz});
+   try{
+    if(/\.dex$/i.test(n)){var r=dexList(await ent.async('uint8array'));if(r){dexo.push({p:n,t:r.t});tot+=r.n;al('dex '+n+': классов '+r.n)}}
+    else if(n==='resources.arsc'){arsc=arscStr(await ent.async('uint8array'))}
+    else if(/\.xml$/i.test(n)&&(n==='AndroidManifest.xml'||/^res\//.test(n)||sz<2e6)){var u8=await ent.async('uint8array'),x=axml(u8);txt[n]=x!==null?x:new TextDecoder().decode(u8)}
+    else if(TX.test(n)&&sz<5e6)txt[n]=await ent.async('string');
+    else if(inc&&IM.test(n)&&sz<307200)imgs[n]=await ent.async('uint8array');
+   }catch(e){al('! '+n+': '+e)}
+   if(i%100===99){al('…'+(i+1)+'/'+ns.length);await sleep(0)}}
+  var mf=txt['AndroidManifest.xml']||'',g=function(r){var m=mf.match(r);return m?m[1]:'?'},perms=[];
+  mf.replace(/<uses-permission[^>]*?name="([^"]+)"/g,function(_,a){perms.push(a)});
+  var info=['Файл: '+f.name,'Размер: '+(f.size/1048576).toFixed(2)+' МБ','Package: '+g(/package="([^"]+)"/),'versionName: '+g(/versionName="([^"]+)"/),'versionCode: '+g(/versionCode="([^"]+)"/),'minSdk: '+g(/minSdkVersion="([^"]+)"/),'targetSdk: '+g(/targetSdkVersion="([^"]+)"/),'Файлов: '+ns.length,'dex: '+dexo.length+' шт., классов: '+tot,'Разрешения ('+perms.length+'): '+perms.join(', '),'','Примечание: это не декомпиляция. Из dex взяты только классы, поля и сигнатуры методов, из resources.arsc только строки. Бинарные XML декодированы, картинки/.so/прочие бинарники не включены (кроме картинок, если выбрано).'].join('\n');
+  var treeTxt=tree.map(function(t){return t.p+'  ('+t.s+')'}).join('\n'),base=f.name.replace(/\.[^.]+$/,''),blob,name;
+  al('Собираю результат…');await sleep(0);
+  if(mode==='zip'){
+   var o=new JSZip();o.file('_info.txt',info);o.file('_files.txt',treeTxt);
+   Object.keys(txt).forEach(function(p){o.file(p,txt[p])});
+   dexo.forEach(function(x){o.file('_dex/'+x.p.replace(/\//g,'_')+'.txt',x.t)});
+   if(arsc)o.file('_resources_strings.txt',arsc);
+   Object.keys(imgs).forEach(function(p){o.file(p,imgs[p])});
+   blob=await o.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}},function(m){if(Math.round(m.percent)%20===0)$('alog').scrollTop=1e9});
+   name=base+'_unpacked.zip'}
+  else{
+   var det=function(title,t,cap){var tt=t.length>cap?t.slice(0,cap)+'\n…обрезано, ещё '+(t.length-cap)+' симв.':t;return '<details><summary>'+esc(title)+' <small>('+t.length+')</small></summary><pre>'+esc(tt)+'</pre></details>'};
+   var h=['<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><title>'+esc(base)+'</title><style>body{background:#111;color:#ddd;font:14px/1.4 monospace;padding:12px}pre{white-space:pre-wrap;word-break:break-all;background:#000;padding:8px}summary{cursor:pointer;color:#f66}</style></head><body>'];
+   h.push('<h2>Информация</h2><pre>'+esc(info)+'</pre>');
+   if(mf)h.push('<h2>AndroidManifest.xml</h2><pre>'+esc(mf)+'</pre>');
+   h.push(det('Список файлов',treeTxt,150000));
+   var dB=Math.floor(B*0.4/Math.max(1,dexo.length));dexo.forEach(function(x){h.push(det('dex: '+x.p,x.t,dB))});
+   if(arsc)h.push(det('resources.arsc: строки',arsc,Math.floor(B*0.05)));
+   var rem=B-h.join('').length,keys=Object.keys(txt).filter(function(k){return k!=='AndroidManifest.xml'}),by=keys.slice().sort(function(a,b){return txt[a].length-txt[b].length}),inn={},om=[];
+   by.forEach(function(k){var l=Math.min(txt[k].length,200000)*1.1+100;if(rem-l>0){rem-=l;inn[k]=1}else om.push(k)});
+   keys.sort().forEach(function(k){if(inn[k])h.push(det(k,txt[k],200000))});
+   if(om.length)h.push(det('Не поместилось в лимит ('+om.length+')',om.map(function(k){return k+'  ('+txt[k].length+')'}).join('\n'),100000));
+   h.push('</body></html>');blob=new Blob([h.join('')],{type:'text/html'});name=base+'_unpacked.html'}
+  AOUT={blob:blob,name:name};
+  $('adl').href=URL.createObjectURL(blob);$('adl').download=name;$('adl').textContent='Скачать '+name+' ('+(blob.size/1048576).toFixed(1)+' МБ)';$('adl').style.display='block';
+  if(navigator.share&&navigator.canShare)$('ash').style.display='block';
+  al('Готово!')
+ }catch(e){al('✕ '+e)}
+ $('a2z').disabled=$('a2h').disabled=false}
 </script></body></html>
